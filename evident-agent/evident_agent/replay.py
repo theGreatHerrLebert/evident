@@ -25,7 +25,7 @@ from typing import Callable, Dict, Iterator, List, Optional
 from . import docker, manifest, scoring, sidecar, typed_trust
 
 
-# `docker run` exits 125 when the docker daemon/client fails before the
+# `docker run` and `podman run` exit 125 when the runtime fails before the
 # container's command runs (126/127 come from the container's command).
 DOCKER_RUN_FAILED = 125
 
@@ -138,6 +138,7 @@ def run_replay(
     on_event: Optional[OnEvent] = None,
     authorize_path: Optional[Callable[[Path], Path]] = None,
     network: str = "host",
+    runtime: str = "docker",
 ) -> ReplayResult:
     """Replay selected measurement claims and populate the sidecar.
 
@@ -176,7 +177,7 @@ def run_replay(
 
         # Stage 1: execute
         if no_execute:
-            emit("  (--no-execute) skipping docker invocation")
+            emit(f"  (--no-execute) skipping {runtime} invocation")
             exit_code = 0
             duration_s = 0.0
             outcome = "skipped"
@@ -189,11 +190,12 @@ def run_replay(
                     budget_seconds=budget,
                     dry_run=dry_run,
                     network=network,
+                    runtime=runtime,
                 )
             except (FileNotFoundError, OSError) as exc:
-                # docker binary missing / not launchable — infrastructure,
+                # runtime binary missing / not launchable — infrastructure,
                 # not a claim result. Record and move on.
-                emit(f"  docker unavailable: {exc}", err=True)
+                emit(f"  {runtime} unavailable: {exc}", err=True)
                 claim_results.append(
                     ReplayClaimResult(
                         claim_id=claim.id,
@@ -205,7 +207,7 @@ def run_replay(
                     )
                 )
                 continue
-            emit(f"  cmd:      docker run … {image} replay {claim.id}")
+            emit(f"  cmd:      {runtime} run … {image} replay {claim.id}")
             emit(f"  cwd:      {resolved_source}")
             emit(f"  duration: {result.duration_s:.1f}s")
             emit(f"  exit:     {result.exit_code}")
@@ -217,7 +219,7 @@ def run_replay(
             if result.timed_out:
                 outcome = "timed_out"
             elif not dry_run and exit_code == DOCKER_RUN_FAILED:
-                # docker itself failed (daemon down, bad invocation): no
+                # the runtime itself failed (daemon down, bad invocation): no
                 # experiment ran (Codex MCP review, Medium #11).
                 outcome = "infrastructure_error"
             if outcome in ("timed_out", "infrastructure_error"):

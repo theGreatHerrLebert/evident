@@ -33,7 +33,7 @@ belt and the same prompt drive either Claude or Codex.
 | the CLI + MCP server | Python ≥ 3.10 and `pip` |
 | `drive`, `replay --render` | Rust toolchain (`cargo`) to build `typed-trust-mcp` |
 | `drive` | an authenticated **Claude Code** (`claude`) and/or **Codex** (`codex`) CLI on `PATH` |
-| `replay --allow-docker` | Docker, and the replay image (default `proteon-evident:latest`) |
+| real `replay` runs (`drive --allow-docker`) | Docker or Podman, and the replay image (default `proteon-evident:latest`) |
 | `extract` / `extract-paper` (`--allow-extract`) | an `ANTHROPIC_API_KEY` (model call); PDF papers also need `pdftotext` |
 
 `extract-metadata` is deterministic and needs **no** key.
@@ -99,6 +99,7 @@ Inconclusive). It will **not** assert that a claim holds without a tool result b
 | `--model` | `claude` or `codex` — the only required choice. |
 | `--root` | corpus root the servers may access (default: cwd). |
 | `--allow-docker` | let `replay` run docker. **Off by default** → replay returns a dry-run. |
+| `--runtime` | container runtime for `replay`: `docker` (default) or `podman`. |
 | `--allow-extract` | let `extract_*` call the Anthropic API. **Off by default** → extract runs dry. |
 | `--driver-prompt` | override the canonical [`EVIDENT_DRIVER.md`](EVIDENT_DRIVER.md). |
 
@@ -134,7 +135,7 @@ The capability flags gate the *dangerous* actions, not all writes:
 
 | Command | What it does | Writes |
 |---|---|---|
-| `replay` | Run a measurement claim's docker procedure, score it, record the observed value. `--render` prints the TrustReport. | `<manifest-dir>/last_verified.json` |
+| `replay` | Run a measurement claim's container procedure, score it, record the observed value. `--runtime podman` uses Podman instead of Docker. `--render` prints the TrustReport. | `<manifest-dir>/last_verified.json` |
 | `extract` | Draft `tier:research` claims from a local repo (model call). | `<output-dir>/evident.yaml`, `EXTRACTION.md`, `raw_extraction.json` |
 | `extract-metadata` | Deterministic compatibility claims from `pyproject.toml`/`Cargo.toml`/`package.json`. | `<output-dir>/evident.yaml`, `EXTRACTION.md` |
 | `review` | Author Endorse / Dissent / Challenge review events. | review-events sidecar |
@@ -167,6 +168,9 @@ schemas, allow-list, and error model, see [`docs/mcp-server.md`](docs/mcp-server
 - **`claude` says "Invalid API key"** on launch — a stale `ANTHROPIC_API_KEY` in your env
   overrides your Claude subscription credentials. Unset it for the launch:
   `env -u ANTHROPIC_API_KEY evident-agent drive --model claude`.
+- **`replay` fails with `operation not permitted`, or sees an empty `/work`** — likely Docker
+  installed as a snap. It cannot start containers with the `no-new-privileges` flag replay
+  sets, and it cannot mount folders outside your home directory. Use `--runtime podman`.
 - **`replay` / `extract` returned a dry-run** — the server lacks `--allow-docker` /
   `--allow-extract`. That's the safe default; pass the flag to enable real execution.
 

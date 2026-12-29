@@ -84,10 +84,14 @@ def resolve_servers(root: Path) -> Tuple[str, List[str], str, List[str]]:
     return tt, tt_args, exec_cmd, exec_args
 
 
-def _exec_allow_args(root: Path, allow_docker: bool, allow_extract: bool) -> List[str]:
+def _exec_allow_args(
+    root: Path, allow_docker: bool, allow_extract: bool, runtime: str = "docker"
+) -> List[str]:
     args = ["--allow-root", str(root)]
     if allow_docker:
         args.append("--allow-docker")
+    if runtime != "docker":
+        args += ["--container-runtime", runtime]
     if allow_extract:
         args.append("--allow-extract")
     return args
@@ -205,6 +209,7 @@ def run_drive(
     driver_prompt: Optional[Path] = None,
     allow_docker: bool = False,
     allow_extract: bool = False,
+    runtime: str = "docker",
 ) -> int:
     """Compose the invocation-local config + prompt and hand off to the chosen
     runtime's interactive terminal. Returns the child's exit code."""
@@ -222,7 +227,7 @@ def run_drive(
 
     _feature_check(model)
     tt_cmd, tt_args, exec_cmd, exec_base = resolve_servers(root)
-    exec_args = exec_base + _exec_allow_args(root, allow_docker, allow_extract)
+    exec_args = exec_base + _exec_allow_args(root, allow_docker, allow_extract, runtime)
     prompt_text = compose_prompt(
         Path(prompt_path).read_text(encoding="utf-8"), root, allow_docker, allow_extract
     )

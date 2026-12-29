@@ -24,21 +24,23 @@ from mcp.shared.exceptions import McpError
 
 from .errors import INTERNAL, ToolError, ToolErrorTier
 from .policy import AllowListPathPolicy, PolicyDenied
-from ..docker import NETWORK_MODES, validate_image
+from ..docker import NETWORK_MODES, RUNTIMES, validate_image
 from .tools import ServerState, dispatch_sync, tool_definitions
 
 logger = logging.getLogger("evident_agent.mcp")
 
 _USAGE = (
     "usage: evident-agent-mcp [--allow-root <path>] ... "
-    "[--allow-docker] [--allow-image <ref>] ... [--docker-network host|bridge|none] [--allow-extract]\n\n"
+    "[--allow-docker] [--allow-image <ref>] ... [--docker-network host|bridge|none] "
+    "[--container-runtime docker|podman] [--allow-extract]\n\n"
     "Exec MCP server for the EVIDENT agent. Reads JSON-RPC 2.0 frames "
     "from stdin, writes responses to stdout.\n"
     "  --allow-root <dir-or-file>  (repeatable) restrict which paths tools may touch\n"
-    "  --allow-docker              permit replay to actually run docker (default off → dry-run)\n"
+    "  --allow-docker              permit replay to actually run containers (default off → dry-run)\n"
     "  --allow-image <ref>         (repeatable) docker images replay may run; replaces the default\n"
     "                              proteon-evident:latest. Prefer digest-pinned refs (@sha256:...)\n"
     "  --docker-network <mode>     network for replay containers: host (default), bridge, or none\n"
+    "  --container-runtime <name>  runtime for replay containers: docker (default) or podman\n"
     "  --allow-extract             permit extract_* to call the Anthropic API (default off → dry-run)\n"
 )
 
@@ -49,6 +51,7 @@ def _build_state(argv: Sequence[str]) -> ServerState:
     allow_extract = False
     images: set = set()
     network = "host"
+    runtime = "docker"
     it = iter(argv)
     for arg in it:
         if arg == "--allow-root":
@@ -78,6 +81,13 @@ def _build_state(argv: Sequence[str]) -> ServerState:
                 raise SystemExit("error: --docker-network requires a mode")
             if network not in NETWORK_MODES:
                 raise SystemExit(f"error: --docker-network must be one of {NETWORK_MODES}")
+        elif arg == "--container-runtime":
+            try:
+                runtime = next(it)
+            except StopIteration:
+                raise SystemExit("error: --container-runtime requires a name")
+            if runtime not in RUNTIMES:
+                raise SystemExit(f"error: --container-runtime must be one of {RUNTIMES}")
         elif arg == "--allow-extract":
             allow_extract = True
         elif arg in ("-h", "--help"):
@@ -89,6 +99,7 @@ def _build_state(argv: Sequence[str]) -> ServerState:
     if images:
         state.allowed_images = frozenset(images)
     state.docker_network = network
+    state.container_runtime = runtime
     return state
 
 

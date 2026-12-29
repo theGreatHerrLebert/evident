@@ -24,6 +24,9 @@ def test_exec_allow_args() -> None:
     assert base == ["--allow-root", "/r"]
     full = drive._exec_allow_args(Path("/r"), True, True)
     assert "--allow-docker" in full and "--allow-extract" in full
+    assert "--container-runtime" not in full
+    podman = drive._exec_allow_args(Path("/r"), True, False, "podman")
+    assert podman[-2:] == ["--container-runtime", "podman"]
 
 
 def test_prepare_claude_writes_config_and_argv(tmp_path: Path) -> None:

@@ -20,9 +20,10 @@ Transport is JSON-RPC 2.0 over stdio (one frame per line). All logging goes to *
 | Flag | Effect |
 |---|---|
 | `--allow-root <path>` | Repeatable allow-list. Tool calls may only touch paths under an allowed root (symlink-resolving; canonicalized at registration and per call). **Required** — with none configured, every call is rejected. |
-| `--allow-docker` | Permit `replay` to actually run docker. **Off by default** → `replay` is forced to dry-run. |
+| `--allow-docker` | Permit `replay` to actually run containers. **Off by default** → `replay` is forced to dry-run. |
 | `--allow-image <ref>` | Repeatable. The docker images `replay` may run; the client's `image` must be one of them. Replaces the default (`proteon-evident:latest`). Prefer digest-pinned references (`name@sha256:...`). Invalid references are refused at startup. |
 | `--docker-network <mode>` | Network for replay containers: `host` (default, kept because some claims reach local registries or pip mirrors), `bridge`, or `none` (no network). |
+| `--container-runtime <name>` | Runtime for replay containers: `docker` (default) or `podman`. The client cannot choose it. `--allow-docker` is still what permits execution, whichever runtime is set. |
 | `--allow-extract` | Permit `extract_*` to call the Anthropic API. **Off by default** → `extract_*` runs dry. |
 
 The capability flags are the safety boundary: they live in the server, not the client's
@@ -100,9 +101,9 @@ Two tiers, mirroring `typed-trust-mcp`:
 A `dry_run: true` / `capability_gated: true` result is **not** an error — it means no
 procedure executed because the capability flag was off.
 
-`infrastructure_error` covers a missing docker binary and docker's own failure exit (125,
+`infrastructure_error` covers a missing runtime binary and the runtime's own failure exit (125,
 daemon unavailable or invocation rejected). On a timeout the container is force-removed by
-name, not just the docker client killed. Neither outcome writes a sidecar entry, so the last
+name, not just the client process killed. Neither outcome writes a sidecar entry, so the last
 successful verification of that claim is kept. Container output is spooled to disk and only
 its tail is returned. `budget` must be in (0, 86400] seconds.
 

@@ -409,6 +409,69 @@ def test_mcp_server_rejects_unknown_network(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------
+# The container runtime is an operator setting (--container-runtime)
+# ---------------------------------------------------------------------
+@pytest.fixture
+def fake_podman(tmp_path: Path, fake_docker):
+    """Only podman works: a call that still reaches docker exits 99."""
+    bindir = tmp_path / "fakebin"
+    (bindir / "docker").rename(bindir / "podman")
+    trap = bindir / "docker"
+    trap.write_text("#!/bin/sh\nexit 99\n")
+    trap.chmod(0o755)
+    return fake_docker
+
+
+def test_podman_timeout_removes_container_with_podman(tmp_path: Path, fake_podman) -> None:
+    log = fake_podman("sleep")
+    res = docker_mod.run("img", "claim-A", tmp_path, budget_seconds=1.0, runtime="podman")
+    assert res.timed_out
+    run_call, rm_call = log.read_text().splitlines()
+    assert rm_call == "rm -f " + run_call.split("--name ")[1].split()[0]
+
+
+def test_cli_replay_runtime_reaches_podman(tmp_path: Path, fake_podman) -> None:
+    from click.testing import CliRunner
+
+    from evident_agent.cli import main
+
+    log = fake_podman("exit125")
+    manifest = _write_measurement_manifest(tmp_path)
+    res = CliRunner().invoke(
+        main, ["replay", "--manifest", str(manifest), "--claim", "claim-A",
+               "--image", "img", "--runtime", "podman"])
+    assert res.exit_code == 1
+    assert "podman infrastructure error" in res.output
+    assert log.read_text().startswith("run ")
+
+
+def test_mcp_container_runtime_flag_reaches_podman(tmp_path: Path, fake_podman) -> None:
+    log = fake_podman("ok")
+    manifest = _write_measurement_manifest(tmp_path)
+    proc = McpProc(["--allow-root", str(tmp_path), "--allow-docker", "--allow-image", "img",
+                    "--container-runtime", "podman"], env=dict(os.environ))
+    try:
+        proc.initialize()
+        frame = proc.call("replay", {"manifest_path": str(manifest), "claim": "claim-A", "image": "img"})
+        assert frame["result"]["isError"] is False, frame
+    finally:
+        proc.close()
+    assert "no-new-privileges" in log.read_text()
+
+
+def test_mcp_server_rejects_unknown_runtime(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    res = subprocess.run(
+        [sys.executable, "-m", "evident_agent.mcp", "--allow-root", str(tmp_path),
+         "--container-runtime", "/bin/sh"],
+        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+    )
+    assert res.returncode != 0 and "--container-runtime" in res.stderr + res.stdout
+
+
+# ---------------------------------------------------------------------
 # Medium #12: untrusted text is labelled at initialize and in results
 # ---------------------------------------------------------------------
 def test_mcp_labels_untrusted_text(tmp_path: Path) -> None:

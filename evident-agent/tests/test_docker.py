@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from evident_agent.docker import DockerResult, build_command, run
 
 
@@ -50,3 +52,17 @@ def test_dry_run_returns_placeholder() -> None:
     assert result.exit_code == 0
     assert result.duration_s == 0.0
     assert "dry-run" in result.stdout_tail
+
+
+def test_podman_gets_the_same_arguments_as_docker() -> None:
+    """Switching runtime must not drop a hardening flag."""
+    args = ("img", "claim-A", Path("/work"))
+    docker, podman = (build_command(*args, runtime=r) for r in ("docker", "podman"))
+    assert podman[0] == "podman"
+    assert podman[1:] == docker[1:]
+    assert "no-new-privileges" in podman
+
+
+def test_build_command_rejects_unknown_runtime() -> None:
+    with pytest.raises(ValueError, match="runtime"):
+        build_command("img", "claim-A", Path("/work"), runtime="/bin/sh")
