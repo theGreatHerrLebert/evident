@@ -70,7 +70,14 @@ def main() -> None:
 @click.option(
     "--allow-docker",
     is_flag=True,
-    help="Permit replay to actually run docker (default off → dry-run).",
+    help="Permit replay to actually run containers (default off → dry-run).",
+)
+@click.option(
+    "--runtime",
+    type=click.Choice(docker.RUNTIMES),
+    default="docker",
+    show_default=True,
+    help="Container runtime replay uses.",
 )
 @click.option(
     "--allow-extract",
@@ -82,6 +89,7 @@ def drive(
     root: Optional[Path],
     driver_prompt: Optional[Path],
     allow_docker: bool,
+    runtime: str,
     allow_extract: bool,
 ) -> None:
     """Launch an EVIDENT driver agent (claude or codex) wired to the read +
@@ -97,6 +105,7 @@ def drive(
             driver_prompt=driver_prompt,
             allow_docker=allow_docker,
             allow_extract=allow_extract,
+            runtime=runtime,
         )
     except drive_mod.DriveError as exc:
         click.echo(f"drive: {exc}", err=True)
@@ -121,7 +130,14 @@ def drive(
 @click.option(
     "--image",
     default="proteon-evident:latest",
-    help="Docker image to invoke for per-claim replay.",
+    help="Container image to invoke for per-claim replay.",
+)
+@click.option(
+    "--runtime",
+    type=click.Choice(docker.RUNTIMES),
+    default="docker",
+    show_default=True,
+    help="Container runtime to launch the image with.",
 )
 @click.option(
     "--source-dir",
@@ -145,12 +161,12 @@ def drive(
 @click.option(
     "--dry-run",
     is_flag=True,
-    help="Print the docker command per claim without executing.",
+    help="Print the container command per claim without executing.",
 )
 @click.option(
     "--no-execute",
     is_flag=True,
-    help="Skip docker; only score existing artifacts and update the sidecar.",
+    help="Skip execution; only score existing artifacts and update the sidecar.",
 )
 @click.option(
     "--render",
@@ -168,6 +184,7 @@ def replay(
     manifest_path: Path,
     claim_filter: Optional[str],
     image: str,
+    runtime: str,
     source_dir: Optional[Path],
     budget: float,
     sidecar_path: Optional[Path],
@@ -182,6 +199,7 @@ def replay(
             manifest_path=manifest_path,
             claim_filter=claim_filter,
             image=image,
+            runtime=runtime,
             source_dir=source_dir,
             budget=budget,
             sidecar_path=sidecar_path,
@@ -200,14 +218,14 @@ def replay(
         click.echo(exc.stderr, err=True)
         sys.exit(exc.exit_code)
 
-    # A docker infrastructure failure (missing binary, daemon down) must
+    # A container infrastructure failure (missing binary, daemon down) must
     # fail the command — run_replay records it rather than raising so the
     # MCP layer can map it to a recoverable error, but the CLI restores the
     # prior nonzero-exit semantics.
     infra = [c for c in result.claims if c.outcome == "infrastructure_error"]
     if infra:
         click.echo(
-            f"docker infrastructure error on {len(infra)} claim(s): "
+            f"{runtime} infrastructure error on {len(infra)} claim(s): "
             + ", ".join(c.claim_id for c in infra),
             err=True,
         )

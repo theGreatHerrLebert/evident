@@ -1,4 +1,4 @@
-"""Docker invocation for per-claim replay.
+"""Container invocation for per-claim replay, with Docker or Podman.
 
 Delegates to proteon's existing Docker image (built from
 ``proteon/evident/Dockerfile``), which ships a ``replay <claim-id>``
@@ -8,6 +8,12 @@ oracle binaries available.
 The agent never reimplements the subprocess management — the image's
 ``replay`` entrypoint runs the command inside the container. We just
 orchestrate ``docker run`` calls and capture exit codes.
+
+Podman accepts the same arguments, so both runtimes share one argv and
+one set of hardening flags. Under rootless Podman, root in the container
+is the invoking user on the host, so files a replay writes belong to that
+user. An image that switches to a non-root ``USER`` maps to a subordinate
+id instead and may be unable to write to ``/work``.
 """
 
 from __future__ import annotations
@@ -45,6 +51,9 @@ _IMAGE_RE = re.compile(
 # reach local registries or pip mirrors); "none" isolates the container.
 NETWORK_MODES = ("host", "bridge", "none")
 
+# Container runtimes replay may launch. A closed set: the value becomes argv[0].
+RUNTIMES = ("docker", "podman")
+
 
 def validate_image(image: str) -> str:
     """Return ``image`` if it is a plain docker image reference, else raise."""
@@ -60,8 +69,9 @@ def build_command(
     extra_volumes: Optional[List[str]] = None,
     network: str = "host",
     name: Optional[str] = None,
+    runtime: str = "docker",
 ) -> List[str]:
-    """Construct the ``docker run`` argv for a single claim's replay.
+    """Construct the ``<runtime> run`` argv for a single claim's replay.
 
     The source dir is mounted at ``/work`` inside the container; the
     proteon entrypoint cd's there and runs the cited command. Network
@@ -71,8 +81,10 @@ def build_command(
     validate_image(image)
     if network not in NETWORK_MODES:
         raise ValueError(f"network must be one of {NETWORK_MODES}, got {network!r}")
+    if runtime not in RUNTIMES:
+        raise ValueError(f"runtime must be one of {RUNTIMES}, got {runtime!r}")
     cmd = [
-        "docker",
+        runtime,
         "run",
         "--rm",
         # Least privilege that does not change what a replay can do: no
@@ -104,8 +116,9 @@ def run(
     extra_volumes: Optional[List[str]] = None,
     dry_run: bool = False,
     network: str = "host",
+    runtime: str = "docker",
 ) -> DockerResult:
-    """Run one claim's replay via docker.
+    """Run one claim's replay via the chosen container runtime.
 
     Returns a ``DockerResult`` with exit code, duration, and the tails
     of stdout/stderr. ``dry_run=True`` skips execution and returns a
@@ -122,7 +135,9 @@ def run(
     import uuid
 
     name = f"evident-replay-{uuid.uuid4().hex[:12]}"
-    argv = build_command(image, claim_id, source_dir, extra_volumes, network=network, name=name)
+    argv = build_command(
+        image, claim_id, source_dir, extra_volumes, network=network, name=name, runtime=runtime
+    )
     if dry_run:
         return DockerResult(
             claim_id=claim_id,
@@ -142,7 +157,7 @@ def run(
             timed_out = True
             proc.kill()
             proc.wait()
-            _remove_container(name)
+            _remove_container(name, runtime)
             exit_code = 124  # conventional timeout exit code
         duration = time.monotonic() - start
         stdout_tail = _file_tail(out, tail_bytes)
@@ -159,11 +174,11 @@ def run(
     )
 
 
-def _remove_container(name: str) -> None:
-    """Best-effort ``docker rm -f``; failure must not mask the timeout."""
+def _remove_container(name: str, runtime: str = "docker") -> None:
+    """Best-effort ``<runtime> rm -f``; failure must not mask the timeout."""
     try:
         subprocess.run(
-            ["docker", "rm", "-f", name],
+            [runtime, "rm", "-f", name],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=60,

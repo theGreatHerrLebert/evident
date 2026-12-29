@@ -40,6 +40,8 @@ class ServerState:
     allowed_images: frozenset = frozenset({DEFAULT_IMAGE})
     # Docker network for replay containers (--docker-network); operator-set.
     docker_network: str = "host"
+    # Runtime for replay containers (--container-runtime); operator-set.
+    container_runtime: str = "docker"
 
 
 # ---------------------------------------------------------------------
@@ -133,11 +135,11 @@ def tool_definitions() -> list[dict]:
                 "Replay measurement claims from a manifest: runs "
                 "`docker run <image> replay <claim_id>`, scores the artifact, "
                 "and writes the last_verified.json sidecar. SAFETY: actually "
-                "executes Docker — requires the server's --allow-docker; without "
+                "executes a container (Docker, or Podman if the operator chose it) — requires the server's --allow-docker; without "
                 "it the call is forced to dry-run. `manifest_path`, `sidecar`, and "
                 "`source_dir` (and each claim's manifest `source`) must lie under an --allow-root path; "
                 "`image` must be one the operator allowed with --allow-image. Use `dry_run` to "
-                "preview the docker command; `no_execute` to score existing "
+                "preview the container command; `no_execute` to score existing "
                 "artifacts only. `render` invokes the server's own trusted "
                 "typed-trust binary (the binary is NOT client-selectable)."
             ),
@@ -308,6 +310,7 @@ def _replay(state: ServerState, args: dict) -> dict:
             # Every per-claim source dir, including manifest-derived ones.
             authorize_path=lambda p: _authorize(state.policy, str(p)),
             network=state.docker_network,
+            runtime=state.container_runtime,
         )
     except replay_mod.NoClaimsMatched as exc:
         raise ToolError.data(str(exc))
